@@ -62,6 +62,9 @@ public:
 	float GetElapsedShoppingSeconds() const;
 
 	UFUNCTION(BlueprintPure, Category = "Grocery")
+	bool IsShoppingTimerRunning() const { return bTimerStarted; }
+
+	UFUNCTION(BlueprintPure, Category = "Grocery")
 	FGroceryRunScore GetLastScore() const { return CachedScore; }
 
 	UFUNCTION(BlueprintPure, Category = "Grocery")
@@ -72,6 +75,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Grocery")
 	TArray<FGroceryListEntryView> GetMissedItemsView() const;
+
+	UFUNCTION(BlueprintPure, Category = "Grocery")
+	TArray<FGroceryListEntryView> GetUnnecessaryItemsView() const;
 
 	UFUNCTION(BlueprintPure, Category = "Grocery")
 	int32 GetTotalRequiredItemCount() const;
@@ -116,6 +122,7 @@ public:
 	int32 MaxListTypesPerRun = 8;
 
 protected:
+	void MaybeStartRunTimerFromMovement();
 	void ProcessSpoilage();
 	void ApplySpoilageDeadlinesFromRunStart();
 	void GenerateShoppingList();
@@ -133,6 +140,7 @@ protected:
 	FVector CheckoutLocation = FVector::ZeroVector;
 	bool bNavMeshForOptimal = false;
 	bool bRunActive = false;
+	bool bTimerStarted = false;
 	double RunStartTime = 0.0;
 
 	FGroceryRunScore CachedScore;

@@ -8,6 +8,8 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "EngineUtils.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
 
 void UGroceryShoppingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -32,6 +34,7 @@ void UGroceryShoppingSubsystem::ResetShoppingRun()
 	ItemStates.Reset();
 	PathRecorder.Reset();
 	bRunActive = false;
+	bTimerStarted = false;
 	RunStartTime = 0.0;
 	CachedScore = FGroceryRunScore();
 }
@@ -49,10 +52,15 @@ void UGroceryShoppingSubsystem::BeginShoppingRun(const FVector& InStartLocation,
 	CheckoutLocation = InCheckoutLocation;
 	bNavMeshForOptimal = bNavMeshForOptimalIn;
 	bRunActive = true;
-	RunStartTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	bTimerStarted = false;
+	RunStartTime = 0.0;
 
 	GenerateShoppingList();
-	ApplySpoilageDeadlinesFromRunStart();
+	// Spoilage deadlines are initialized when movement starts the run timer.
+	for (FGroceryItemRuntimeState& S : ItemStates)
+	{
+		S.SpoilDeadlineWorldTime = TNumericLimits<float>::Max();
+	}
 
 	if (PathRecorder.IsValid())
 	{
@@ -170,7 +178,7 @@ bool UGroceryShoppingSubsystem::TryCollectItem(FName ItemId)
 	{
 		if (S.ItemId == ItemId)
 		{
-			if (S.AvailableQuantity <= 0 || S.CollectedQuantity >= S.RequiredQuantity || S.RequiredQuantity <= 0)
+			if (S.AvailableQuantity <= 0)
 			{
 				return false;
 			}
@@ -197,13 +205,48 @@ bool UGroceryShoppingSubsystem::TryInteractAtLookTarget(APawn* InteractingPawn, 
 	const bool bHit = GetWorld()->SweepSingleByChannel(
 		HitResult, Start, End, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(FMath::Max(1.f, SphereRadius)),
 		Params);
-	if (!bHit)
+
+	if (bHit)
 	{
-		return false;
+		if (AGroceryItemActor* ItemActor = Cast<AGroceryItemActor>(HitResult.GetActor()))
+		{
+			return ItemActor->TryInteract(InteractingPawn);
+		}
 	}
 
-	AGroceryItemActor* ItemActor = Cast<AGroceryItemActor>(HitResult.GetActor());
-	return ItemActor ? ItemActor->TryInteract(InteractingPawn) : false;
+	// Fallback for items whose visible meshes don't provide reliable trace hits.
+	// Pick the best candidate that the pawn can currently interact with.
+	const FVector ViewDir = InteractingPawn->GetViewRotation().Vector().GetSafeNormal();
+	const float MaxDist = FMath::Max(50.f, MaxTraceDistance) + FMath::Max(1.f, SphereRadius);
+	AGroceryItemActor* BestItem = nullptr;
+	float BestScore = -TNumericLimits<float>::Max();
+
+	for (TActorIterator<AGroceryItemActor> It(GetWorld()); It; ++It)
+	{
+		AGroceryItemActor* Item = *It;
+		if (!IsValid(Item) || !Item->CanInteract(InteractingPawn))
+		{
+			continue;
+		}
+
+		const FVector ToItem = Item->GetActorLocation() - Start;
+		const float Dist = ToItem.Size();
+		if (Dist > MaxDist)
+		{
+			continue;
+		}
+
+		const float Align = FVector::DotProduct(ViewDir, ToItem.GetSafeNormal());
+		const float DistScore = 1.f - FMath::Clamp(Dist / MaxDist, 0.f, 1.f);
+		const float Score = Align * 0.8f + DistScore * 0.2f;
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			BestItem = Item;
+		}
+	}
+
+	return BestItem ? BestItem->TryInteract(InteractingPawn) : false;
 }
 
 bool UGroceryShoppingSubsystem::AreAllItemsCollected() const
@@ -248,6 +291,11 @@ float UGroceryShoppingSubsystem::GetElapsedShoppingSeconds() const
 	{
 		return 0.f;
 	}
+	const_cast<UGroceryShoppingSubsystem*>(this)->MaybeStartRunTimerFromMovement();
+	if (!bTimerStarted)
+	{
+		return 0.f;
+	}
 	return static_cast<float>(GetWorld()->GetTimeSeconds() - RunStartTime);
 }
 
@@ -262,6 +310,7 @@ void UGroceryShoppingSubsystem::Checkout()
 	{
 		return;
 	}
+	MaybeStartRunTimerFromMovement();
 
 	const float Elapsed = GetElapsedShoppingSeconds();
 	float PlayerPath = 0.f;
@@ -286,6 +335,11 @@ void UGroceryShoppingSubsystem::ProcessSpoilage()
 	{
 		return;
 	}
+	MaybeStartRunTimerFromMovement();
+	if (!bTimerStarted)
+	{
+		return;
+	}
 
 	const float Now = GetWorld()->GetTimeSeconds();
 	for (FGroceryItemRuntimeState& S : ItemStates)
@@ -305,6 +359,35 @@ void UGroceryShoppingSubsystem::ProcessSpoilage()
 			OnItemSpoiled.Broadcast(S.ItemId);
 		}
 	}
+}
+
+void UGroceryShoppingSubsystem::MaybeStartRunTimerFromMovement()
+{
+	if (!bRunActive || bTimerStarted || !GetWorld())
+	{
+		return;
+	}
+
+	bool bStartNow = false;
+	if (PathRecorder.IsValid())
+	{
+		// Recorder accumulates only after movement above its sampling threshold.
+		bStartNow = PathRecorder->GetTotalPathLengthUU() > KINDA_SMALL_NUMBER;
+	}
+	else
+	{
+		// Fallback when no recorder is bound: keep gameplay functional.
+		bStartNow = true;
+	}
+
+	if (!bStartNow)
+	{
+		return;
+	}
+
+	bTimerStarted = true;
+	RunStartTime = GetWorld()->GetTimeSeconds();
+	ApplySpoilageDeadlinesFromRunStart();
 }
 
 void UGroceryShoppingSubsystem::GenerateShoppingList()
@@ -409,6 +492,29 @@ TArray<FGroceryListEntryView> UGroceryShoppingSubsystem::GetMissedItemsView() co
 	return OutEntries;
 }
 
+TArray<FGroceryListEntryView> UGroceryShoppingSubsystem::GetUnnecessaryItemsView() const
+{
+	TArray<FGroceryListEntryView> OutEntries;
+	for (const FGroceryItemRuntimeState& State : ItemStates)
+	{
+		// "Unnecessary" means the item was not requested this run but was collected anyway.
+		if (State.RequiredQuantity > 0 || State.CollectedQuantity <= 0)
+		{
+			continue;
+		}
+
+		FGroceryListEntryView Entry;
+		Entry.ItemId = State.ItemId;
+		Entry.DisplayName = State.DisplayName;
+		Entry.RequiredQuantity = 0;
+		Entry.CollectedQuantity = State.CollectedQuantity;
+		Entry.MissingQuantity = 0;
+		Entry.bComplete = false;
+		OutEntries.Add(Entry);
+	}
+	return OutEntries;
+}
+
 int32 UGroceryShoppingSubsystem::GetTotalRequiredItemCount() const
 {
 	int32 Total = 0;
@@ -441,6 +547,17 @@ TArray<FVector> UGroceryShoppingSubsystem::GetPlayerPathPoints() const
 TArray<FVector> UGroceryShoppingSubsystem::BuildRequiredItemLocationsForRoute() const
 {
 	TArray<FVector> Locs;
+	UNavigationSystemV1* NavSys = GetWorld() ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()) : nullptr;
+	const auto ProjectToNavIfPossible = [&](const FVector& P) -> FVector
+	{
+		if (!NavSys)
+		{
+			return P;
+		}
+		FNavLocation Out;
+		return NavSys->ProjectPointToNavigation(P, Out, FVector(150.f, 150.f, 300.f)) ? Out.Location : P;
+	};
+
 	for (const FGroceryItemRuntimeState& S : ItemStates)
 	{
 		if (S.RequiredQuantity <= 0 || S.WorldLocations.Num() == 0)
@@ -448,7 +565,7 @@ TArray<FVector> UGroceryShoppingSubsystem::BuildRequiredItemLocationsForRoute() 
 			continue;
 		}
 
-		const FVector Representative = S.WorldLocations[0];
+		const FVector Representative = ProjectToNavIfPossible(S.WorldLocations[0]);
 		for (int32 i = 0; i < S.RequiredQuantity; ++i)
 		{
 			Locs.Add(Representative);
@@ -459,30 +576,75 @@ TArray<FVector> UGroceryShoppingSubsystem::BuildRequiredItemLocationsForRoute() 
 
 TArray<FVector> UGroceryShoppingSubsystem::GetOptimalPathPoints() const
 {
-	TArray<FVector> RoutePoints;
-	RoutePoints.Add(StartLocation);
-
+	TArray<FVector> Waypoints;
+	Waypoints.Add(StartLocation);
 	const TArray<FVector> ItemLocs = BuildRequiredItemLocationsForRoute();
 	if (ItemLocs.Num() == 0)
 	{
-		RoutePoints.Add(CheckoutLocation);
-		return RoutePoints;
+		Waypoints.Add(CheckoutLocation);
+	}
+	else
+	{
+		float OptimalDist = 0.f;
+		TArray<int32> VisitOrder;
+		UGroceryPathPlanner::ComputeOptimalShoppingRoute(
+			GetWorld(), StartLocation, CheckoutLocation, ItemLocs, bNavMeshForOptimal, OptimalDist, VisitOrder);
+
+		for (const int32 Idx : VisitOrder)
+		{
+			if (ItemLocs.IsValidIndex(Idx))
+			{
+				Waypoints.Add(ItemLocs[Idx]);
+			}
+		}
+		Waypoints.Add(CheckoutLocation);
 	}
 
-	float OptimalDist = 0.f;
-	TArray<int32> VisitOrder;
-	UGroceryPathPlanner::ComputeOptimalShoppingRoute(
-		GetWorld(), StartLocation, CheckoutLocation, ItemLocs, bNavMeshForOptimal, OptimalDist, VisitOrder);
-
-	for (const int32 Idx : VisitOrder)
+	// Always expand waypoint segments into navmesh polylines for display.
+	// Straight fallback segments visually cut through shelves/walls.
+	if (!GetWorld() || Waypoints.Num() < 2)
 	{
-		if (ItemLocs.IsValidIndex(Idx))
+		return Waypoints;
+	}
+
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	if (!NavSys)
+	{
+		return Waypoints;
+	}
+	const auto ProjectToNav = [&](const FVector& P) -> FVector
+	{
+		FNavLocation Out;
+		return NavSys->ProjectPointToNavigation(P, Out, FVector(150.f, 150.f, 300.f)) ? Out.Location : P;
+	};
+
+	TArray<FVector> RoutePoints;
+	for (int32 i = 1; i < Waypoints.Num(); ++i)
+	{
+		const FVector A = ProjectToNav(Waypoints[i - 1]);
+		const FVector B = ProjectToNav(Waypoints[i]);
+
+		UNavigationPath* NavPath =
+			UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), A, B, nullptr, nullptr);
+		if (NavPath && NavPath->IsValid() && NavPath->PathPoints.Num() >= 2)
 		{
-			RoutePoints.Add(ItemLocs[Idx]);
+			for (int32 p = 0; p < NavPath->PathPoints.Num(); ++p)
+			{
+				if (RoutePoints.Num() > 0 && p == 0)
+				{
+					continue;
+				}
+				RoutePoints.Add(NavPath->PathPoints[p]);
+			}
+		}
+		else
+		{
+			// No valid nav route for this leg. Skip drawing this segment instead of drawing
+			// an invalid straight line through blocked geometry.
 		}
 	}
-	RoutePoints.Add(CheckoutLocation);
-	return RoutePoints;
+
+	return RoutePoints.Num() >= 2 ? RoutePoints : Waypoints;
 }
 
 FGroceryRunScore UGroceryShoppingSubsystem::BuildScore(float ShoppingSeconds, float PlayerPathUU) const
@@ -504,23 +666,45 @@ FGroceryRunScore UGroceryShoppingSubsystem::BuildScore(float ShoppingSeconds, fl
 		? 1.f
 		: FMath::Clamp(OptimalTime / FMath::Max(ShoppingSeconds, KINDA_SMALL_NUMBER), 0.f, 1.f);
 
-	const float PathDenom = FMath::Max(PlayerPathUU, KINDA_SMALL_NUMBER);
-	Score.PathEfficiency01 = FMath::Clamp(OptimalDist / PathDenom, 0.f, 1.f);
-	Score.PathAccuracy01 = Score.PathEfficiency01;
+	// Path length "similarity" to optimal: penalize both detours (player >> optimal) and
+	// shortcuts that skip required pickups (player << optimal). Pure optimal/player clamps
+	// to 1.0 when player is too short, which falsely shows 100% accuracy.
+	float PathSimilarity01 = 1.f;
+	if (OptimalDist > KINDA_SMALL_NUMBER)
+	{
+		const float Ratio = PlayerPathUU / OptimalDist;
+		PathSimilarity01 = FMath::Clamp(FMath::Min(Ratio, 1.f / FMath::Max(Ratio, KINDA_SMALL_NUMBER)), 0.f, 1.f);
+	}
+	else
+	{
+		PathSimilarity01 = PlayerPathUU <= KINDA_SMALL_NUMBER ? 1.f : 0.f;
+	}
+	Score.PathEfficiency01 = PathSimilarity01;
+	Score.PathAccuracy01 = PathSimilarity01;
 
-	int32 QualityCount = 0;
-	float QualitySum = 0.f;
+	int32 PenaltyCount = 0;
 	for (const FGroceryItemRuntimeState& S : ItemStates)
 	{
-		if (S.RequiredQuantity <= 0)
+		if (S.RequiredQuantity > 0)
 		{
-			continue;
+			Score.RequiredItemCount += S.RequiredQuantity;
+			const int32 Under = FMath::Max(0, S.RequiredQuantity - S.CollectedQuantity);
+			const int32 Over = FMath::Max(0, S.CollectedQuantity - S.RequiredQuantity);
+			Score.UnderCollectedCount += Under;
+			Score.OverCollectedCount += Over;
+			Score.MissedItemCount += Under;
 		}
-		QualityCount += S.RequiredQuantity;
-		QualitySum += static_cast<float>(S.CollectedQuantity);
-		Score.MissedItemCount += FMath::Max(0, S.RequiredQuantity - S.CollectedQuantity);
+		else if (S.CollectedQuantity > 0)
+		{
+			Score.WrongItemCount += S.CollectedQuantity;
+		}
 	}
-	Score.QualityScore01 = QualityCount > 0 ? QualitySum / static_cast<float>(QualityCount) : 1.f;
+	PenaltyCount = Score.UnderCollectedCount + Score.OverCollectedCount + Score.WrongItemCount;
+	const int32 ItemAccuracyDenom = Score.RequiredItemCount + Score.OverCollectedCount + Score.WrongItemCount;
+	Score.ItemAccuracy01 = ItemAccuracyDenom > 0
+		? FMath::Clamp(1.f - (static_cast<float>(PenaltyCount) / static_cast<float>(ItemAccuracyDenom)), 0.f, 1.f)
+		: 1.f;
+	Score.QualityScore01 = Score.ItemAccuracy01;
 
 	const float WSum = WeightTime + WeightPath + WeightQuality;
 	const float Norm = WSum > KINDA_SMALL_NUMBER ? WSum : 1.f;

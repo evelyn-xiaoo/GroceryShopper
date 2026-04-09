@@ -1,5 +1,6 @@
 #include "GroceryFinishWidget.h"
 
+#include "GroceryPathComparisonWidget.h"
 #include "GroceryShoppingSubsystem.h"
 
 void UGroceryFinishWidget::RefreshFromSubsystem(UObject* WorldContextObject)
@@ -21,4 +22,13 @@ void UGroceryFinishWidget::RefreshFromSubsystem(UObject* WorldContextObject)
 	}
 
 	OnFinishDataUpdated(Subsystem->GetLastScore(), Subsystem->GetMissedItemsView());
+
+	if (bRefreshPathComparisonOnFinishData && PathComparisonWidget)
+	{
+		if (bApplyMapBoundsOnRefresh)
+		{
+			PathComparisonWidget->SetMapBounds(PathMapWorldMinXY, PathMapWorldMaxXY);
+		}
+		PathComparisonWidget->RefreshFromSubsystem(WorldContextObject);
+	}
 }

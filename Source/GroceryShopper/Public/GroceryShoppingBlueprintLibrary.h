@@ -37,6 +37,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Grocery", meta = (DisplayName = "Can Checkout"))
 	static bool GroceryCanCheckout(UObject* WorldContextObject);
 
+	UFUNCTION(BlueprintPure, Category = "Grocery", meta = (DisplayName = "Get Elapsed Shopping Seconds"))
+	static float GroceryGetElapsedShoppingSeconds(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "Grocery", meta = (DisplayName = "Is Shopping Timer Running"))
+	static bool GroceryIsShoppingTimerRunning(UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintPure, Category = "Grocery", meta = (DisplayName = "Get Last Score"))
 	static FGroceryRunScore GroceryGetLastScore(UObject* WorldContextObject);
 
@@ -50,6 +56,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Grocery", meta = (DisplayName = "Get Missed Items View"))
 	static TArray<FGroceryListEntryView> GroceryGetMissedItemsView(UObject* WorldContextObject);
 
+	UFUNCTION(BlueprintPure, Category = "Grocery", meta = (DisplayName = "Get Unnecessary Items View"))
+	static TArray<FGroceryListEntryView> GroceryGetUnnecessaryItemsView(UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintCallable, Category = "Grocery|UI", meta = (DisplayName = "Apply Finish Screen Mode"))
 	static void GroceryApplyFinishScreenMode(UObject* WorldContextObject, APlayerController* PlayerController);
 
@@ -62,4 +71,17 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Grocery|Path", meta = (DisplayName = "Get Optimal Path Points"))
 	static TArray<FVector> GroceryGetOptimalPathPoints(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "Grocery|Score", meta = (DisplayName = "Get Letter Grade Text"))
+	static FText GroceryGetLetterGradeText(int32 LetterGrade);
+
+	UFUNCTION(BlueprintPure, Category = "Grocery|Score", meta = (DisplayName = "Get Expected Time Seconds"))
+	static float GroceryGetExpectedTimeSeconds(const FGroceryRunScore& Score, float AssumedWalkSpeedUU = 600.f);
+
+	UFUNCTION(BlueprintPure, Category = "Grocery|Score", meta = (DisplayName = "Get Expected Time With Pickup Buffer"))
+	static float GroceryGetExpectedTimeWithPickupBuffer(
+		const FGroceryRunScore& Score, float AssumedWalkSpeedUU = 600.f, float PickupBufferSecondsPerItem = 0.35f);
+
+	UFUNCTION(BlueprintPure, Category = "Grocery|Score", meta = (DisplayName = "Get Path Similarity Percent"))
+	static float GroceryGetPathSimilarityPercent(const FGroceryRunScore& Score);
 };

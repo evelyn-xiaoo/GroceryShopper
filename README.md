@@ -9,6 +9,7 @@ The C++ layer now provides all systems for pickup interaction, randomized shoppi
 - In `BP_FirstPersonCharacter`, add `GroceryPathRecorderComponent` (if not already present).
 - Add `GroceryInteractionComponent` to the same character.
 - Bind your `E` input action to call `TryInteract` on `GroceryInteractionComponent`.
+- If you use legacy input mapping, add/use action name `GroceryInteract` bound to `E`.
 
 ### 2) Item containers
 - Use `AGroceryItemActor` (or a BP child) for each container cube/shelf.
@@ -40,6 +41,10 @@ The C++ layer now provides all systems for pickup interaction, randomized shoppi
   - missed items
   - optimal vs player distance
   - path accuracy/composite score.
+- Optional auto path wiring in finish widget:
+  - Add a child widget named `PathComparisonWidget` of class `UGroceryPathComparisonWidget` (or BP child).
+  - Enable `bRefreshPathComparisonOnFinishData` on the finish widget.
+  - Enable `bApplyMapBoundsOnRefresh` and set `PathMapWorldMinXY` / `PathMapWorldMaxXY` for your store bounds.
 
 ### 6) Blueprint helper nodes (optional)
 Use `UGroceryShoppingBlueprintLibrary` nodes:
@@ -50,6 +55,9 @@ Use `UGroceryShoppingBlueprintLibrary` nodes:
 - `Get Last Score`
 - `Get Player Path Points`
 - `Get Optimal Path Points`
+- `Get Letter Grade Text`
+- `Get Expected Time Seconds`
+- `Get Path Similarity Percent`
 - `Apply Finish Screen Mode`
 
 ### 7) Path comparison widget (top-down map)
@@ -61,3 +69,13 @@ Use `UGroceryShoppingBlueprintLibrary` nodes:
   - optimal path in `OptimalPathColor`
   - player path in `PlayerPathColor`
 - Tune `PathThickness` and `bFlipY` if path orientation does not match your map image.
+
+### 8) Item visual setup (real product look)
+- `FGroceryItemDefinition` now includes optional visual fields:
+  - `WorldMesh`
+  - `OverrideMaterial`
+  - `ProductLabelTexture`
+  - `LabelTextureParameterIndex`
+  - `LabelTextureParameterName` (default: `LabelTexture`)
+- `AGroceryItemActor` now auto-applies these visuals in construction, so you can assign them per item instance or in BP defaults.
+- For label textures: use a material that exposes a texture parameter matching `LabelTextureParameterName`.

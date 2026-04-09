@@ -19,7 +19,7 @@ public:
 	bool bUseActorLocationAsStart = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grocery")
-	bool bUseNavMeshForOptimalPath = false;
+	bool bUseNavMeshForOptimalPath = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grocery")
 	FVector CheckoutLocation = FVector::ZeroVector;

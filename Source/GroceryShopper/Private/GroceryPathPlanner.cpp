@@ -13,11 +13,24 @@ float UGroceryPathPlanner::PairwiseDistance(UWorld* World, const FVector& A, con
 		return FVector::Dist(A, B);
 	}
 
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const auto ProjectToNav = [&](const FVector& P) -> FVector
+	{
+		if (!NavSys)
+		{
+			return P;
+		}
+		FNavLocation Out;
+		return NavSys->ProjectPointToNavigation(P, Out, FVector(150.f, 150.f, 300.f)) ? Out.Location : P;
+	};
+	const FVector NavA = ProjectToNav(A);
+	const FVector NavB = ProjectToNav(B);
+
 	UNavigationPath* Path =
-		UNavigationSystemV1::FindPathToLocationSynchronously(World, A, B, nullptr, nullptr);
+		UNavigationSystemV1::FindPathToLocationSynchronously(World, NavA, NavB, nullptr, nullptr);
 	if (!Path || !Path->IsValid() || Path->PathPoints.Num() < 2)
 	{
-		return FVector::Dist(A, B);
+		return FVector::Dist(NavA, NavB);
 	}
 
 	float Len = 0.f;

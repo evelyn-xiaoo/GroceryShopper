@@ -1,7 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/Texture2D.h"
 #include "GroceryItemTypes.generated.h"
+
+class UMaterialInterface;
+class UStaticMesh;
 
 UENUM(BlueprintType)
 enum class EGroceryItemCategory : uint8
@@ -39,6 +43,21 @@ struct FGroceryItemDefinition
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grocery")
 	bool bCanAppearInShoppingList = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grocery|Visual")
+	TObjectPtr<UStaticMesh> WorldMesh = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grocery|Visual")
+	TObjectPtr<UMaterialInterface> OverrideMaterial = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grocery|Visual")
+	TObjectPtr<UTexture2D> ProductLabelTexture = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grocery|Visual", meta = (ClampMin = "0"))
+	int32 LabelTextureParameterIndex = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grocery|Visual")
+	FName LabelTextureParameterName = TEXT("LabelTexture");
 };
 
 USTRUCT(BlueprintType)
@@ -138,6 +157,21 @@ struct FGroceryRunScore
 
 	UPROPERTY(BlueprintReadOnly, Category = "Score")
 	float PathAccuracy01 = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Score")
+	float ItemAccuracy01 = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Score")
+	int32 RequiredItemCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Score")
+	int32 WrongItemCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Score")
+	int32 OverCollectedCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Score")
+	int32 UnderCollectedCount = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Score")
 	int32 MissedItemCount = 0;

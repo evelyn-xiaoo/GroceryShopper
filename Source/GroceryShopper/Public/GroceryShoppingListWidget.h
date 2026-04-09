@@ -16,4 +16,16 @@ public:
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Grocery|UI")
 	void OnListDataUpdated(const TArray<FGroceryListEntryView>& Entries, int32 CollectedTotal, int32 RequiredTotal);
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "Grocery|UI")
+	void OnTimerDataUpdated(float ElapsedSeconds, bool bTimerRunning);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grocery|UI")
+	bool bAutoRefreshTimer = true;
+
+protected:
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+
+private:
+	TWeakObjectPtr<UObject> CachedWorldContext;
 };
